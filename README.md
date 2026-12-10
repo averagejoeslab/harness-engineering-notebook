@@ -26,19 +26,22 @@ Each primitive is a diagram, a code cell that adds to `harness.py`, and a cell t
 
 - Linux, macOS, or WSL.
 - Python 3 with JupyterLab and `ipywidgets`.
-- [Ollama](https://ollama.com) running, with a model that supports tool calls. The notebook uses `qwen3.5:4b-q4_K_M`.
+- A server that speaks the Anthropic Messages API, and a key for it. The notebook uses `deepseek-flash` through DeepSeek's endpoint.
 
-The model and the server are set with two environment variables, which the notebook's Setup cell sets:
+The harness speaks the provider's own payloads: Anthropic Messages requests go in, and responses or stream events come out, as they are.
+
+The model and the server are set with two environment variables, which the notebook's Setup cell sets. The key is a third, which you set yourself before starting Jupyter or the harness. It is not in the notebook.
 
 ```bash
-export HARNESS_MODEL=qwen3.5:4b-q4_K_M
-export HARNESS_HOST=http://127.0.0.1:11434
+export HARNESS_MODEL=deepseek-flash
+export HARNESS_HOST=https://api.deepseek.com/anthropic
+export HARNESS_KEY=your-key
 ```
 
 ## Run the notebook
 
 ```bash
-ollama pull qwen3.5:4b-q4_K_M
+export HARNESS_KEY=your-key
 jupyter lab harness-engineering.ipynb
 ```
 
@@ -98,10 +101,10 @@ When the server says a request is larger than the model's context, the harness r
 
 ## What the model is told
 
-Every request ends with a line that is the model's sense of itself: the episode it is in, the folder it is in, and how much of its context is used.
+Every request ends with a line that is the model's sense of itself: the episode it is in, the folder it is in, and how much of its context is used. The count comes from the server's token counting endpoint, and the total from the server's model list.
 
 ```
-[ episode 3 | /path/to/folder | 1375 of 16384 tokens ]
+[ episode 3 | /path/to/folder | 1375 of 655360 tokens ]
 ```
 
 The harness tells the model three other things, and the system prompt says what each means:
@@ -111,3 +114,7 @@ The harness tells the model three other things, and the system prompt says what 
 - `[Compacted]`: the conversation outgrew its context and was replaced by a summary.
 
 `exit` from the user goes to the model as input, and its answer is the last of the run.
+
+## The Ollama version
+
+The first version of this notebook used a local model served by Ollama and Ollama's own payloads. It is in this repository's history, at the commit before the `anthropic-messages` branch was merged.

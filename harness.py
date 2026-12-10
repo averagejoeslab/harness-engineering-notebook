@@ -1,48 +1,69 @@
 """An agent harness: the body around a model."""
 # 1. MODEL INTERFACE: one request to the model, one response back, streamed or whole.
-import json, os, urllib.error, urllib.request
+import functools, json, os, urllib.error, urllib.parse, urllib.request
 
-HOST = os.environ.get("HARNESS_HOST", "http://127.0.0.1:11434")
+HOST = os.environ.get("HARNESS_HOST")
 MODEL = os.environ.get("HARNESS_MODEL")
+KEY = os.environ.get("HARNESS_KEY")
 
 class ContextFull(Exception):
     """The server refused the request: it is larger than the model's context."""
 
-def body(messages, tools=(), **more):
-    return {"model": MODEL, "messages": messages, "tools": list(tools), "truncate": False, **more}
-
-def post(path, data):
-    call = urllib.request.Request(HOST + path, json.dumps(data).encode(), {"Content-Type": "application/json"})
+def send(path, data=None):
+    headers = {"content-type": "application/json", "x-api-key": KEY or "", "anthropic-version": "2023-06-01"}
     try:
-        return urllib.request.urlopen(call)
+        return urllib.request.urlopen(urllib.request.Request(urllib.parse.urljoin(HOST + "/", path), data and json.dumps(data).encode(), headers))
     except urllib.error.HTTPError as error:
         text = error.read().decode()
         raise (ContextFull if error.code == 400 and "context" in text else RuntimeError)(text)
 
-def request(messages, tools=(), stream=True):
-    """Send the messages. Returns the response as the server's payloads: one piece each as it streams, or one in all."""
-    response = post("/api/chat", body(messages, tools, stream=stream))
+@functools.lru_cache
+def card():
+    """What the server lists for the model: its context window and how much it may put out."""
+    return next(listed for listed in json.load(send("../models"))["data"] if listed["id"] == MODEL)
+
+def body(messages, tools=(), system="", **more):
+    return {"model": MODEL, "max_tokens": card()["max_output_tokens"], "system": system, "messages": messages, "tools": list(tools), **more}
+
+def request(messages, tools=(), stream=True, system=""):
+    """Send the messages. Returns the response as the server's payloads: one event each as it streams, or one message in all."""
+    response = send("v1/messages", body(messages, tools, system, stream=stream))
     def pieces():
         with response:
+            if not stream:
+                yield json.load(response)
             for line in response:
-                yield json.loads(line)
+                if line.startswith(b"data:"):
+                    yield json.loads(line[5:])
     return pieces()
 
 def grow(response, piece):
-    """The response so far with one more piece: the newest payload, its message added onto what came before."""
-    message = dict(response.get("message", {}))
-    for key, value in piece["message"].items():
-        message[key] = message[key] + value if key in message and key != "role" else value
-    return {**piece, "message": message}
+    """The response so far with one more piece added: the message the stream's events spell out."""
+    kind = piece["type"]
+    if kind in ("message", "message_start"):
+        message = piece.get("message", piece)
+        return {**message, "content": list(message["content"])}
+    if kind == "content_block_start":
+        response["content"].append(dict(piece["content_block"]))
+    if kind == "content_block_delta":                # text, thinking, signature, or a tool call's input as partial JSON
+        block = response["content"][piece["index"]]
+        for key, value in piece["delta"].items():
+            if key != "type":
+                block[key] = block.get(key, "") + value
+    if kind == "content_block_stop" and "partial_json" in response["content"][piece["index"]]:
+        block = response["content"][piece["index"]]
+        block["input"] = json.loads(block.pop("partial_json") or "{}")
+    if kind == "message_delta":
+        response.update(piece["delta"], usage={**response.get("usage", {}), **piece.get("usage", {})})
+    return response
 
-def weigh(messages, tools=()):
+def weigh(messages, tools=(), system=""):
     """Tokens these messages take, counted by the server."""
-    return json.load(post("/api/chat", body(messages, tools, stream=False, options={"num_predict": 1})))["prompt_eval_count"]
+    return json.load(send("v1/messages/count_tokens", body(messages, tools, system)))["input_tokens"]
 
 def limit():
-    """Tokens the loaded model can take, as the server reports it."""
-    models = json.load(urllib.request.urlopen(HOST + "/api/ps"))["models"]
-    return next((m["context_length"] for m in models if m["name"] == MODEL), None)
+    """Tokens the model can take in, as the server lists it: its context window less what it may put out."""
+    return card()["context_window"] - card()["max_output_tokens"]
 # 2. INPUT: what comes in from outside, at any moment. Every input is a request payload.
 import queue, sys, threading
 
@@ -75,10 +96,10 @@ import atexit, signal, subprocess, tempfile, threading, time
 MARKS = {"session": "session ", "input": "\n> ", "thinking": "~ ", "reply": "< ", "command": "$ ",
          "ask": "? ", "result": "|_ = ", "notice": "! "}
 TYPED = ("input", "ask")
-SHELL = {"type": "function", "function": {"name": "shell", "description": "Run a command in the shell.", "parameters": {
+SHELL = {"name": "shell", "description": "Run a command in the shell.", "input_schema": {
     "type": "object", "required": ["command", "timeout"], "properties": {
         "command": {"type": "string"},
-        "timeout": {"type": "number", "description": "Seconds the command may take before it is stopped."}}}}}
+        "timeout": {"type": "number", "description": "Seconds the command may take before it is stopped."}}}}
 DENIAL = "[Denial]"                                   # the result of a command the user refused
 JSON = True                                          # payloads out as they are; False at a terminal, where marks are shown
 shown, started = None, []
@@ -101,16 +122,19 @@ def show(kind, text="", mark=True):
 
 def receive(stream, inbox):
     """Show a response as it streams and return it as one message. Input arriving stops it; what came is kept."""
-    response = {"message": {"role": "assistant", "content": ""}}
+    response = {"content": []}
     for piece in stream:
-        for key, kind in (("thinking", "thinking"), ("content", "reply")):
-            if piece["message"].get(key) and inbox.empty():
-                show(kind, piece["message"][key])
+        for key, kind in (("thinking", "thinking"), ("text", "reply")):
+            if piece.get("delta", {}).get(key) and inbox.empty():
+                show(kind, piece["delta"][key])
         response = grow(response, emit(piece))
         if not inbox.empty():
             break
     stream.close()
-    return response["message"]
+    return {"role": "assistant", "content": [{key: value for key, value in block.items() if key != "partial_json"} for block in response["content"]]}
+
+def calls(message):
+    return [block for block in message["content"] if block["type"] == "tool_use"]
 
 def stop(pid):
     try:
@@ -143,30 +167,29 @@ def allowed(call, inbox, auto=False):
         return None
     if auto:
         return True
-    show("command", call["function"]["arguments"].get("command", ""))
+    show("command", call["input"].get("command", ""))
     show("ask")
     answer = take(inbox)
     return bool(answer) and words(answer) == "y"
 
 def act(calls, inbox, auto=False):
-    """The tool calls of one response: each approved by the user unless auto, then all run at the same time. Returns their results, in the order of the calls."""
+    """The tool calls of one response: each approved by the user unless auto, then all run at the same time. Returns the message that carries their results, in the order of the calls."""
     verdicts, outputs = [allowed(call, inbox, auto) for call in calls], {}
     def run(call):
-        wanted = call["function"]["arguments"]
-        outputs[id(call)] = shell(wanted.get("command"), wanted.get("timeout"), inbox)
+        outputs[call["id"]] = shell(call["input"].get("command"), call["input"].get("timeout"), inbox)
     running = [threading.Thread(target=run, args=(call,)) for call, ok in zip(calls, verdicts) if ok]
     for thread in running:
         thread.start()
     for thread in running:
         thread.join()
-    added = []
+    results = []
     for call, ok in zip(calls, verdicts):
         if ok and (auto or len(calls) > 1):          # name the command again when its result does not follow its own question
-            show("command", call["function"]["arguments"].get("command", ""))
+            show("command", call["input"].get("command", ""))
         if ok:
-            show("result", outputs[id(call)].rstrip("\n"))
-        added.append(emit({"role": "tool", "tool_name": "shell", "content": outputs[id(call)] if ok else DENIAL if ok is False else ""}))
-    return added
+            show("result", outputs[call["id"]].rstrip("\n"))
+        results.append({"type": "tool_result", "tool_use_id": call["id"], "content": outputs[call["id"]] if ok else DENIAL if ok is False else ""})
+    return [emit({"role": "user", "content": results})] if results else []
 # 4. CONTROL FLOW: input > model > output, and repeat.
 INTERRUPT = {"role": "system", "content": "[Interrupt]"}
 
@@ -185,9 +208,8 @@ def loop(session, inbox, ask, auto=False, once=False):
             once = once or words(payload) == "exit"  # exit goes to the model like any input; its answer is the last
             new += ([emit(INTERRUPT)] if working else []) + payload["messages"]
         message = receive(ask(session, new, stream), inbox)
-        new.append(message)
-        new += act(message.get("tool_calls", []), inbox, auto)
-        working = bool(message.get("tool_calls")) or not inbox.empty()
+        new += [message] * bool(message["content"]) + act(calls(message), inbox, auto)
+        working = bool(calls(message)) or not inbox.empty()
         yield new
         if once and not working:
             return
@@ -220,15 +242,14 @@ def remember(session, new):
         past.write(json.dumps({"idx": session["episodes"], "messages": new}) + "\n")
     (session["folder"] / "working.jsonl").write_text("".join(json.dumps(m) + "\n" for m in session["messages"]))
 
-def context(session, new):
-    system = SYSTEM.format(past=session["folder"] / "episodic.jsonl")
-    return [{"role": "system", "content": system}] + session["messages"] + new
+def system(session):
+    return SYSTEM.format(past=session["folder"] / "episodic.jsonl")
 
 def meter(session, messages):
     """The model's sense of itself for the request these messages make: weighed with the meter in place, until the number it shows is the number it weighs."""
     line = lambda used: {"role": "system", "content": f"[ episode {session['episodes'] + 1} | {os.getcwd()} | {used} of {limit()} tokens ]"}
     used = session.get("used", 0)
-    while (weighed := weigh(messages + [line(used)], [SHELL])) != used:
+    while (weighed := weigh(messages + [line(used)], [SHELL], system(session))) != used:
         used = weighed
     session["used"] = used
     return line(used)
@@ -236,7 +257,8 @@ def meter(session, messages):
 def summarize(messages):
     """The model's summary of these messages. When they do not fit, or leave it no room to answer, summarize each half."""
     try:
-        summary = "".join(piece["message"].get("content", "") for piece in request(messages + [{"role": "system", "content": SUMMARIZE}]))
+        ask = [{"role": "user", "content": json.dumps(messages)}, {"role": "system", "content": SUMMARIZE}]
+        summary = "".join(piece.get("delta", {}).get("text", "") for piece in request(ask))
     except ContextFull:
         summary = ""
     if summary or len(messages) < 2:
@@ -256,8 +278,8 @@ def ask(session, new, stream=True):
     """Assemble the context, weigh it, and send it with the meter. Compact when the server says it is full."""
     while True:
         try:
-            messages = context(session, new)
-            return request(messages + [meter(session, messages)], [SHELL], stream)
+            messages = session["messages"] + new
+            return request(messages + [meter(session, messages)], [SHELL], stream, system(session))
         except ContextFull:
             compact(session)
 
@@ -269,7 +291,7 @@ def main():
     parser.add_argument("-r", "--resume", metavar="ID", help="continue a session, or start one with this id")
     parser.add_argument("-a", "--auto", action="store_true", help="run commands without asking")
     parser.add_argument("-m", "--model", default=MODEL, required=not MODEL, help="model to use (or set HARNESS_MODEL)")
-    parser.add_argument("-H", "--host", default=HOST, help="server to reach (or set HARNESS_HOST)")
+    parser.add_argument("-H", "--host", default=HOST, required=not HOST, help="server to reach (or set HARNESS_HOST)")
     args = parser.parse_args()
     HOST, MODEL, JSON = args.host, args.model, bool(args.prompt) or not sys.stdin.isatty()   # marks only when someone is typing
     session = open_session(args.resume)
