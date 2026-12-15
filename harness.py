@@ -1,5 +1,5 @@
 """An agent harness: the body around a model."""
-# 1. MODEL INTERFACE: one request to the model, one response back, streamed or whole.
+# 1. DECISION MAKING: the model decides. One request to it, one response back, streamed or whole.
 import functools, json, os, urllib.error, urllib.parse, urllib.request
 
 HOST = os.environ.get("HARNESS_HOST")
@@ -64,7 +64,7 @@ def weigh(messages, tools=(), system=""):
 def limit():
     """Tokens the model can take in, as the server lists it: its context window less what it may put out."""
     return card()["context_window"] - card()["max_output_tokens"]
-# 2. INPUT: what comes in from outside, at any moment. Every input is a request payload.
+# 2. INPUT HANDLING: what comes in from outside, at any moment. Every input is a request payload.
 import queue, sys, threading
 
 def said(text):
@@ -90,7 +90,7 @@ def take(inbox):
     while inbox.empty() and inbox.listener.is_alive():
         inbox.listener.join(0.1)
     return None if inbox.empty() else inbox.get()
-# 3. OUTPUT: what goes out. Payloads as they are, or marks at a terminal, and the shell the model acts through.
+# 3. OUTPUT HANDLING: what goes out. Payloads as they are, or marks at a terminal, and the shell the model acts through.
 import atexit, signal, subprocess, tempfile, threading, time
 
 MARKS = {"session": "session ", "input": "\n> ", "thinking": "~ ", "reply": "< ", "command": "$ ",
@@ -173,7 +173,7 @@ def allowed(call, inbox, auto=False):
     return bool(answer) and words(answer) == "y"
 
 def act(calls, inbox, auto=False):
-    """The tool calls of one response: each approved by the user unless auto, then all run at the same time. Returns the message that carries their results, in the order of the calls."""
+    """The tool calls of one response: each approved by the user unless auto, then all run at the same time. Returns the message that carries their results, in the order of the calls. The results are input: the loop carries them into the next cycle."""
     verdicts, outputs = [allowed(call, inbox, auto) for call in calls], {}
     def run(call):
         outputs[call["id"]] = shell(call["input"].get("command"), call["input"].get("timeout"), inbox)
@@ -213,7 +213,7 @@ def loop(session, inbox, ask, auto=False, once=False):
         yield new
         if once and not working:
             return
-# 5. CONTEXT: what the model is told. Who it is, where it is, what it remembers.
+# 5. CONTEXT ASSEMBLY: what the model is told. Who it is, where it is, what it remembers.
 import argparse, pathlib, secrets
 
 HOME = pathlib.Path.home() / ".harness"

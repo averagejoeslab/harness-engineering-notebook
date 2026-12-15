@@ -134,14 +134,14 @@ body.clean #hint { display: none; }
     const label = (x, y, s0, size, color, anchor = 'start') => { ctx.font = `${size >= 26 ? 600 : 500} ${size * 0.95}px ${FONT}`; const w = ctx.measureText(s0).width, x0 = anchor === 'end' ? x - w : anchor === 'middle' ? x - w / 2 : x; ctx.fillStyle = 'rgba(255,255,255,0.94)'; ctx.fillRect(x0 - 6, y - size, w + 12, size + 8); text(x, y, s0, size, color, anchor); };
     return drawSlide();
     function drawSlide() {
-      const P5 = [['Input', C.rec, C.recBg], ['Context', '#0d9488', '#ccfbf1'], ['Model interface', '#d97706', '#fef3c7'], ['Output', C.eff, C.effBg], ['Control flow', C.body, '#ffedd5']];
+      const P5 = [['Input handling', C.rec, C.recBg], ['Context assembly', '#0d9488', '#ccfbf1'], ['Decision making', '#d97706', '#fef3c7'], ['Output handling', C.eff, C.effBg], ['Control flow', C.body, '#ffedd5']];
       const mono = (x, y, s0, size, color) => { ctx.font = `${size}px ui-monospace, 'SF Mono', Menlo, Consolas, monospace`; ctx.fillStyle = color; ctx.textAlign = 'left'; ctx.fillText(s0, x, y); };
       const box = (x, y, w, h, stroke, fill, extra = {}) => { ctx.save(); ctx.beginPath(); ctx.roundRect(x, y, w, h, 14); if (fill) { ctx.fillStyle = fill; ctx.fill(); } ctx.lineWidth = extra.strokeWidth || 2.5; ctx.strokeStyle = stroke; ctx.setLineDash(extra.strokeLineDash || []); ctx.stroke(); ctx.restore(); };
       const word = () => { if (p.word) { text(50, 566, p.word, 50, C.ink); if (p.sub) text(52, 600, p.sub, 22, '#475569'); } };
       const mind = (x, y, d) => { circle(x, y, d, C.mind, C.mindBg); text(x, y, 'mind', d > 100 ? 28 : 22, C.mind, 'middle'); text(x, y + 24, '(a model)', 18, C.mind, 'middle'); };
       const star = function (x, y, r) { const pts = []; for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, rr = i % 2 ? r * 0.45 : r; pts.push([x + rr * Math.cos(a), y + rr * Math.sin(a)]); } rc.polygon(pts, opt({ stroke: '#f59e0b', fill: '#fde047', fillStyle: 'solid', strokeWidth: 2, ...(arguments[3] || {}) })); };
       // the five primitives around the mind; Y is the top of the row of boxes
-      const BUILD = [2, 0, 3, 4, 1];   // the order the primitives are built in: model interface, input, output, control flow, context
+      const BUILD = [2, 0, 3, 4, 1];   // the order the primitives are built in: decision making, input handling, output handling, control flow, context assembly
       const diagram = (Y, my, hi = -1, built = null) => {   // hi: the primitive that is lit (-1 lights all). built: the ones already there; the rest are faint
         const Hh = 80, B = [[70, 120], [240, 130], [420, 150], [810, 120]], on = i => built ? i === hi || built.includes(i) : hi < 0 || hi === i, col = i => on(i) ? P5[i][1] : '#cbd5e1', sw = i => hi === i ? 4.5 : 3;
         mind(495, my, 120);
@@ -220,7 +220,7 @@ body.clean #hint { display: none; }
         word(); return;
       }
       if (p.slide === 'diagram') {   // one still picture for the notebook: the primitive being built is lit, the built ones are solid, the rest faint
-        const k = ['model-interface', 'input', 'output', 'control-flow', 'context'].indexOf(p.name);
+        const k = ['decision-making', 'input-handling', 'output-handling', 'control-flow', 'context-assembly'].indexOf(p.name);
         diagram(280, 150, BUILD[k], BUILD.slice(0, k));
         text(50, 566, P5[BUILD[k]][0], 50, P5[BUILD[k]][1]);
         return;
@@ -229,7 +229,7 @@ body.clean #hint { display: none; }
         // one page, eleven steps (a key press each): the five primitives; then each lit in build order with what it does;
         // then each again with its design for the harness we build. A design stays once shown, so the last step is the whole spec.
         const st = Math.min(10, p.step || 0), pass = st === 0 ? 0 : st <= 5 ? 1 : 2, n = pass === 1 ? st - 1 : st - 6, hi = pass ? BUILD[n] : -1;
-        const DOES = ['What comes in from outside.', 'What the model is told: who it is, where it is, what it remembers.', 'One request to the model, one response back.',
+        const DOES = ['What comes in from outside.', 'What the model is told: who it is, where it is, what it remembers.', 'The model decides. One request in, one response back.',
                       'What goes out: shown to you, and acted through the shell.', 'Input > model > output, and repeat.'];
         const SPEC = [[130, ['Typed, a prompt,', 'a pipe, or JSON.', 'A line typed at any', 'moment interrupts.']],
                       [305, ['A system prompt', 'and a meter.', 'A session: working', 'and episodic memory.', 'Compaction when the', 'server says full.']],
@@ -239,8 +239,8 @@ body.clean #hint { display: none; }
         diagram(225, 104, hi);
         if (pass === 1) text(500, 452, DOES[hi], 28, P5[hi][1], 'middle');
         if (pass === 2) BUILD.slice(0, n + 1).forEach(i => SPEC[i][1].forEach((t0, k) => text(SPEC[i][0], 404 + k * 17.5, t0, 15.5, i === hi ? P5[i][1] : '#475569', 'middle')));
-        text(50, 572, pass === 0 ? 'Harness primitives' : P5[hi][0], pass === 2 ? 40 : 50, pass === 0 ? C.ink : P5[hi][1]);
-        text(52, 602, pass === 0 ? 'The five parts of the body.' : pass === 1 ? 'What it does.' : DOES[hi], 22, '#475569');
+        text(50, 572, pass === 0 ? 'Functional primitives' : P5[hi][0], pass === 2 ? 40 : 50, pass === 0 ? C.ink : P5[hi][1]);
+        text(52, 602, pass === 0 ? 'The five functions of agency.' : pass === 1 ? 'What it does.' : DOES[hi], 22, '#475569');
         return;
       }
     }

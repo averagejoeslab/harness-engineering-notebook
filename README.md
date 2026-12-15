@@ -4,13 +4,17 @@ Harness engineering is building the body of an agent.
 
 An agent is a system within an environment that senses and acts in pursuit of a goal. The mind of the agent is a model. The body is everything around it: the harness. A harness is a wrapper around a model request and response.
 
-This notebook builds an agent harness CLI one primitive at a time, in this order:
+This notebook builds an agent harness CLI one functional primitive at a time. There are five functional primitives of agency. The model is the decision maker, and the harness is the other four. They are built in the order the code needs:
 
-1. **Model interface**: one request to the model, one response back, streamed or whole.
-2. **Input**: what comes in from outside, at any moment. Every input is a request payload.
-3. **Output**: what goes out. Payloads as they are, or marks at a terminal, and the shell the model acts through.
+1. **Decision making**: the model decides. One request to it, one response back, streamed or whole.
+2. **Input handling**: what comes in from outside, at any moment. Every input is a request payload.
+3. **Output handling**: what goes out. Payloads as they are, or marks at a terminal, and the shell the model acts through.
 4. **Control flow**: input > model > output, and repeat.
-5. **Context**: what the model is told. Who it is, where it is, what it remembers.
+5. **Context assembly**: what the model is told. Who it is, where it is, what it remembers.
+
+In a running agent the cycle goes input handling > context assembly > decision making > output handling, and control flow runs the repeat. A command going out is output handling. Its result coming back is input handling, and control flow is what carries it around.
+
+The essay behind these names is [Functional Primitives of Agency](https://chasedovey.github.io/writing/functional-primitives-of-agency/).
 
 Each primitive is a diagram, a code cell that adds to `harness.py`, and a cell that runs it and shows the request and the response.
 
