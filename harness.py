@@ -3,32 +3,30 @@
 import json, os, urllib.error, urllib.request
 
 HOST = os.environ.get("HARNESS_HOST", "http://localhost:11434")   # Ollama, running on this computer
-MODEL = os.environ.get("HARNESS_MODEL", "harness-qwen")           # made from qwen3.5:9b by the Modelfile
-KEY = os.environ.get("HARNESS_KEY", "ollama")                     # Ollama needs no key; other servers do
-CONTEXT = int(os.environ.get("HARNESS_CONTEXT", 16384))           # tokens the model can take in; matches the Modelfile
-used = 0                                                          # tokens the last request took, as the server counted them
+MODEL = os.environ.get("HARNESS_MODEL", "qwen3.5:9b")
+CONTEXT = int(os.environ.get("HARNESS_CONTEXT", 16384))           # how many tokens the model may take in at once
 
 class ContextFull(Exception):
-    """The server signalled that the request does not fit in the model's context."""
+    """The server said the request does not fit in the model's context."""
 
 def decide(context):
-    """Send the context to the model and return what it decided: thinking, text, tool calls."""
-    global used
-    body = {"model": MODEL, "max_tokens": 4096, **context}
-    headers = {"content-type": "application/json", "x-api-key": KEY, "anthropic-version": "2023-06-01"}
-    request = urllib.request.Request(HOST.rstrip("/") + "/v1/messages", json.dumps(body).encode(), headers)
+    """Send the context to the model and return its reply: words, or commands it wants run."""
+    body = {"model": MODEL, "stream": False,
+            "think": False,                     # answer directly. True shows the model's reasoning but is much slower
+            "truncate": False,                  # if the request is too long, say so. Don't quietly drop the start of it
+            "options": {"num_ctx": CONTEXT,     # how much it may take in
+                        "temperature": 0},      # the same context gives the same decision, so runs repeat
+            **context}
+    request = urllib.request.Request(HOST + "/api/chat", json.dumps(body).encode(), {"content-type": "application/json"})
     try:
         with urllib.request.urlopen(request) as response:
             reply = json.load(response)
-    except urllib.error.HTTPError as error:                       # some servers refuse a request that is too long
+    except urllib.error.HTTPError as error:
         text = error.read().decode()
-        raise (ContextFull if "context length" in text or "too long" in text else RuntimeError)(text)
-    usage = reply["usage"]
-    used = usage["input_tokens"] + usage.get("cache_read_input_tokens", 0) + usage["output_tokens"]
-    cut_short = reply.get("stop_reason") == "max_tokens" and usage["output_tokens"] < body["max_tokens"]
-    if cut_short or reply.get("stop_reason") == "model_context_window_exceeded":   # others cut the reply off instead
+        raise (ContextFull if "context" in text else RuntimeError)(text)
+    if reply.get("done_reason") == "length":    # the reply itself ran out of room
         raise ContextFull("the reply was cut off because the context filled up")
-    return reply["content"]
+    return reply["message"]
 
 # 2. INPUT HANDLING: take inputs in. Here, a line the user types.
 def take_input():
@@ -41,24 +39,22 @@ def take_input():
 # 3. OUTPUT HANDLING: carry the action into the environment. Print the model's words, run its commands.
 import subprocess
 
-SHELL = {"name": "shell", "description": "Run a command in the system shell and return what it prints.",
-         "input_schema": {"type": "object", "required": ["command"], "properties": {"command": {"type": "string"}}}}
+SHELL = {"type": "function", "function": {
+    "name": "shell", "description": "Run a command in the system shell and return what it prints.",
+    "parameters": {"type": "object", "required": ["command"], "properties": {"command": {"type": "string"}}}}}
 
-def handle_output(content):
+def handle_output(message):
     """Act on what the model decided. Returns the results of any commands it ran."""
+    if message.get("content"):
+        print("<", message["content"])
     results = []
-    for block in content:
-        if block["type"] == "thinking":
-            print("~", block["thinking"])
-        if block["type"] == "text":
-            print("<", block["text"])
-        if block["type"] == "tool_use":
-            command = block["input"]["command"]
-            print("$", command)
-            done = subprocess.run(command, shell=True, capture_output=True, text=True)   # the system's default shell
-            output = (done.stdout + done.stderr)[:4000]     # capped, so one command can't flood the model's context
-            print(output, end="")
-            results.append({"type": "tool_result", "tool_use_id": block["id"], "content": output})
+    for call in message.get("tool_calls", []):
+        command = call["function"]["arguments"]["command"]
+        print("$", command)
+        done = subprocess.run(command, shell=True, capture_output=True, text=True)   # the system's default shell
+        output = (done.stdout + done.stderr)[:4000] or "(no output)"   # capped, so one command can't flood the context
+        print(output, end="" if output.endswith("\n") else "\n")
+        results.append({"role": "tool", "tool_name": "shell", "content": output})
     return results
 
 # 4. CONTROL FLOW: loop back. Input > context > decision > output, until the model gives a final answer.
@@ -69,18 +65,15 @@ def run():
         messages.append({"role": "user", "content": text})
         while True:
             try:
-                content = decide(assemble(messages))
-            except ContextFull:                # the conversation outgrew the model: summarize it and carry on
+                message = decide(assemble(messages))
+            except ContextFull:                # the conversation outgrew the model: summarize it and try again
                 messages = compact(messages)
                 continue
-            messages.append({"role": "assistant", "content": content})
-            results = handle_output(content)
-            if results:
-                messages.append({"role": "user", "content": results})   # what its action returned comes back in as input
-            if used > CONTEXT / 2:             # half full: summarize now, while everything still fits
-                messages = compact(messages)
-            if not results:                    # no command asked for: this was the final answer
+            messages.append(message)
+            results = handle_output(message)
+            if not results:                    # no command asked for: this is the final answer
                 break
+            messages += results                # what its actions returned comes back in as input
 
 # 5. CONTEXT ASSEMBLY: set what came in beside the goal. Where the agent is, how its memory works, the conversation.
 import datetime, pathlib, platform
@@ -101,26 +94,24 @@ Your working memory is this conversation. When it fills up, it is replaced by yo
 
 Your long-term memory is the file {MEMORY}. It outlasts this conversation. You manage it yourself, with the shell.
 - To remember something, append one line to the file: "- {today} what you learned", worded the way you would search for it later. Only append. Never overwrite the file.
-- To recall something, read or search the file. Do this before you say you don't know something about the user or earlier work."""
-    return {"system": system, "messages": messages, "tools": [SHELL]}
+- To recall something, read or search the file. When the user asks about themselves or about earlier work, check the file first, before you answer."""
+    return {"messages": [{"role": "system", "content": system}] + messages, "tools": [SHELL]}
 
 def compact(messages):
-    """The context is full: replace the conversation with the model's own summary of it."""
-    turns = [i for i, m in enumerate(messages) if m["role"] == "user" and isinstance(m["content"], str)]   # safe places to cut
-    for start in turns:                        # leave out the oldest turns until what is left fits
-        request = assemble(messages[start:] + [{"role": "user", "content": SUMMARIZE}])
-        del request["tools"]                   # a summary is words only
+    """The context is full: replace everything before the newest step with the model's own summary of it."""
+    newest = max(i for i, m in enumerate(messages) if m["role"] != "tool")   # the user's message, or a command and its results
+    older = messages[:newest]
+    if len(older) < 2:
+        raise ContextFull("the newest step alone is larger than the model's context")
+    for start in [i for i, m in enumerate(older) if m["role"] == "user"]:    # if even the summary request is too long, leave out the oldest turns
+        request = assemble(older[start:] + [{"role": "user", "content": SUMMARIZE}])
         try:
-            content = decide(request)
+            summary = decide({"messages": request["messages"]})["content"]
         except ContextFull:
             continue
-        summary = "".join(block["text"] for block in content if block["type"] == "text").strip()
-        if summary:
-            print("! working memory was full, so it was replaced by this summary:\n" + summary)
-            return [{"role": "user", "content": "[Your working memory filled up. This is your own summary of it. Carry on from here.]\n" + summary}]
-    if len(turns) > 1:                         # no summary would fit: forget the oldest turn instead
-        return messages[turns[1]:]
-    raise ContextFull("one turn alone is larger than the model's context")
+        print("! the context was full, so the earlier conversation was replaced by this summary:\n" + summary)
+        return [{"role": "user", "content": "[Your working memory filled up. This is your own summary of it.]\n" + summary}] + messages[newest:]
+    raise ContextFull("the conversation could not be summarized within the model's context")
 
 if __name__ == "__main__":
     run()
