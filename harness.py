@@ -17,8 +17,8 @@ def decide(context):
     try:
         with urllib.request.urlopen(request) as response:
             return json.load(response)["message"]
-    except urllib.error.HTTPError as error:     # the server refused the request and says why
-        raise RuntimeError(json.load(error)["error"])
+    except urllib.error.HTTPError as error:     # the server refused the request
+        raise RuntimeError(error.read().decode())   # pass on what it said, as it said it
 
 # 2. INPUT HANDLING: take inputs in. Here, a line the user types.
 def take_input():
@@ -78,7 +78,7 @@ def run():
             try:
                 message = decide(assemble(events))
             except RuntimeError as refusal:    # most often, the conversation has grown longer than the model can take in
-                print(f"[The model's server refused the request, so this conversation ends here: {refusal}]")
+                print(refusal)                 # show what the server said, and end the conversation
                 return
             events.append(("decision", message))
             results = handle_output(message)

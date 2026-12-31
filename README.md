@@ -66,4 +66,4 @@ Type to talk. Type `exit` to quit. Each line is marked:
 | `$` | tool call: a command the model asked for |
 | `\|_` | tool result: what the command printed |
 
-A model can only take in so much at once. If a conversation grows past that, the model's server refuses the next request, and the agent says why and ends the conversation.
+A model can only take in so much at once. If a conversation grows past that, the model's server refuses the next request, and the agent prints what the server said and ends the conversation.
