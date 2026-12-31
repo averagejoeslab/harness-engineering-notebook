@@ -26,7 +26,8 @@ Real harnesses add sandboxing, tool permissions, and hooks that act as guardrail
 |---|---|
 | `harness-engineering.ipynb` | The notebook. It opens with a short flipbook on what an agent is, then five code cells write `harness.py`. |
 | `assets/harness-flipbook.html` | The flipbook, and the diagram shown before each primitive. |
-| `harness.py` | The harness the notebook writes: about 90 lines of code, standard library only. |
+| `harness.py` | The harness the notebook writes: about 100 lines of code, standard library only. |
+| `Modelfile` | Two lines that give the model more room to work. |
 
 ## What you need
 
@@ -46,11 +47,15 @@ Then pull the model:
 ollama pull qwen3.5:9b
 ```
 
-The model is Qwen 3.5 at 9 billion parameters, the largest Qwen that handles tool calls and still runs on an ordinary computer. On a smaller computer, pull `qwen3.5:4b` instead and set the model name:
+Then make the copy of it that the harness uses:
 
 ```bash
-export HARNESS_MODEL=qwen3.5:4b
+ollama create harness-qwen -f Modelfile
 ```
+
+The model is Qwen 3.5 at 9 billion parameters, the largest Qwen that handles tool calls and still runs on an ordinary computer. Out of the box, Ollama lets a model take in only about 4,000 tokens at a time, which an agent fills in a few turns. The `Modelfile` in this folder makes a copy, `harness-qwen`, that can take in 16,000.
+
+On a smaller computer, pull `qwen3.5:4b` instead, change the first line of the `Modelfile` to match, and run the `ollama create` command.
 
 The harness talks to Ollama in the Anthropic message format, so it also works with any other server that speaks it. Set `HARNESS_HOST`, `HARNESS_MODEL`, and `HARNESS_KEY` to point it elsewhere.
 
@@ -89,15 +94,18 @@ The harness never reads or writes the long-term memory. It tells the agent how t
 
 ## When the context fills up
 
-A model can only take in so much at once. When the conversation outgrows that, the harness asks the model to summarize the conversation and replaces the conversation with the summary. It does this when the model's server signals that the context is full, either by refusing the request or by cutting the reply short.
+A model can only take in so much at once. Before the conversation outgrows that, the harness asks the model to summarize the conversation and replaces the conversation with the summary.
 
-Ollama's default context is small, about 4,000 tokens, so this happens quickly. To give the agent more room, raise the context length in Ollama's settings, or start it with a larger one:
+It does this in two cases:
 
-```bash
-OLLAMA_CONTEXT_LENGTH=16384 ollama serve
-```
+- **The context is half full.** The server reports how many tokens each request took, and the harness compares that with the model's limit.
+- **The server says the context is full,** by refusing the request or cutting the reply short.
 
-One thing to know: when a conversation is too long, Ollama may quietly leave out the oldest messages before the harness gets a signal. The summary can only cover what the model still saw.
+The first case matters because some servers, Ollama included, don't complain when a conversation gets too long. They quietly drop the oldest messages, and the agent forgets without knowing it.
+
+Half is the line because one more step has to fit, and so does the summary. If no summary will fit, the harness forgets the oldest turn instead.
+
+If you change the context size in the `Modelfile`, set `HARNESS_CONTEXT` to the same number.
 
 ## Compare agents
 
@@ -106,7 +114,7 @@ Each primitive is one function, so any one can be swapped while the other four s
 | Primitive | Function |
 |---|---|
 | Input handling | `take_input()` |
-| Context assembly | `assemble(messages)` |
+| Context assembly | `assemble(messages)`, `compact(messages)` |
 | Decision making | `decide(context)` |
 | Output handling | `handle_output(content)` |
 | Control flow | `run()` |

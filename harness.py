@@ -3,14 +3,17 @@
 import json, os, urllib.error, urllib.request
 
 HOST = os.environ.get("HARNESS_HOST", "http://localhost:11434")   # Ollama, running on this computer
-MODEL = os.environ.get("HARNESS_MODEL", "qwen3.5:9b")
+MODEL = os.environ.get("HARNESS_MODEL", "harness-qwen")           # made from qwen3.5:9b by the Modelfile
 KEY = os.environ.get("HARNESS_KEY", "ollama")                     # Ollama needs no key; other servers do
+CONTEXT = int(os.environ.get("HARNESS_CONTEXT", 16384))           # tokens the model can take in; matches the Modelfile
+used = 0                                                          # tokens the last request took, as the server counted them
 
 class ContextFull(Exception):
-    """The server refused the request: it is longer than the model's context."""
+    """The server signalled that the request does not fit in the model's context."""
 
 def decide(context):
     """Send the context to the model and return what it decided: thinking, text, tool calls."""
+    global used
     body = {"model": MODEL, "max_tokens": 4096, **context}
     headers = {"content-type": "application/json", "x-api-key": KEY, "anthropic-version": "2023-06-01"}
     request = urllib.request.Request(HOST.rstrip("/") + "/v1/messages", json.dumps(body).encode(), headers)
@@ -20,7 +23,9 @@ def decide(context):
     except urllib.error.HTTPError as error:                       # some servers refuse a request that is too long
         text = error.read().decode()
         raise (ContextFull if "context length" in text or "too long" in text else RuntimeError)(text)
-    cut_short = reply.get("stop_reason") == "max_tokens" and reply["usage"]["output_tokens"] < body["max_tokens"]
+    usage = reply["usage"]
+    used = usage["input_tokens"] + usage.get("cache_read_input_tokens", 0) + usage["output_tokens"]
+    cut_short = reply.get("stop_reason") == "max_tokens" and usage["output_tokens"] < body["max_tokens"]
     if cut_short or reply.get("stop_reason") == "model_context_window_exceeded":   # others cut the reply off instead
         raise ContextFull("the reply was cut off because the context filled up")
     return reply["content"]
@@ -70,24 +75,27 @@ def run():
                 continue
             messages.append({"role": "assistant", "content": content})
             results = handle_output(content)
-            if not results:                    # no command asked for: this is the final answer
+            if results:
+                messages.append({"role": "user", "content": results})   # what its action returned comes back in as input
+            if used > CONTEXT / 2:             # half full: summarize now, while everything still fits
+                messages = compact(messages)
+            if not results:                    # no command asked for: this was the final answer
                 break
-            messages.append({"role": "user", "content": results})   # what its action returned comes back in as input
 
 # 5. CONTEXT ASSEMBLY: set what came in beside the goal. Where the agent is, how its memory works, the conversation.
 import datetime, pathlib, platform
 
 HOME = pathlib.Path.home() / ".harness"      # the agent's own folder, the same wherever it is run from
 MEMORY = HOME / "MEMORY.md"
-SUMMARIZE = ("Your working memory is full. Summarize this conversation so you can carry on from the summary alone: "
-             "what the user asked for, what you did, what you learned, and what is left to do.")
+SUMMARIZE = ("Your working memory is full. Summarize this whole conversation, from its first message, so you can carry on "
+             "from the summary alone. Keep every fact and instruction the user gave you, what you did, and what is left to do.")
 
 def assemble(messages):
     """Everything the model is handed to decide on."""
     HOME.mkdir(exist_ok=True)
     MEMORY.touch()
     today = datetime.date.today()
-    system = f"""You are an agent. You act through the shell tool, which runs commands in the default shell on {platform.system()}. Today is {today}.
+    system = f"""You are an agent. Talk to the user by replying in plain words. To act or to look something up, use the shell tool, which runs commands in the default shell on {platform.system()}. Today is {today}.
 
 Your working memory is this conversation. When it fills up, it is replaced by your own summary of it.
 
@@ -110,6 +118,8 @@ def compact(messages):
         if summary:
             print("! working memory was full, so it was replaced by this summary:\n" + summary)
             return [{"role": "user", "content": "[Your working memory filled up. This is your own summary of it. Carry on from here.]\n" + summary}]
+    if len(turns) > 1:                         # no summary would fit: forget the oldest turn instead
+        return messages[turns[1]:]
     raise ContextFull("one turn alone is larger than the model's context")
 
 if __name__ == "__main__":
