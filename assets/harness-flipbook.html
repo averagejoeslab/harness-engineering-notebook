@@ -229,13 +229,13 @@ body.clean #hint { display: none; }
         // one page, eleven steps (a key press each): the five primitives; then each lit in build order with what it does;
         // then each again with its design for the harness we build. A design stays once shown, so the last step is the whole spec.
         const st = Math.min(10, p.step || 0), pass = st === 0 ? 0 : st <= 5 ? 1 : 2, n = pass === 1 ? st - 1 : st - 6, hi = pass ? BUILD[n] : -1;
-        const DOES = ['What comes in from outside.', 'What the model is told: who it is, where it is, what it remembers.', 'The model decides. One request in, one response back.',
-                      'What goes out: shown to you, and acted through the shell.', 'Input > model > output, and repeat.'];
-        const SPEC = [[130, ['Typed, a prompt,', 'a pipe, or JSON.', 'A line typed at any', 'moment interrupts.']],
-                      [305, ['A system prompt', 'and a meter.', 'A session: working', 'and episodic memory.', 'Compaction when the', 'server says full.']],
-                      [495, ['Any host, any model.', 'One streamed request.', 'Every request', 'is weighed.']],
-                      [870, ['Shown as it streams,', 'or as JSON.', 'One tool: the shell,', 'with approval and', 'a timeout.']],
-                      [690, ['Input > model > output,', 'then repeat.', 'An interrupt keeps', 'what came so far.']]];
+        const DOES = ['Takes inputs in, from outside or from the agent itself.', 'Sets what came in beside the goal, ready for a decision.', 'Decides how to act. One request in, one response back.',
+                      'Carries the action into the environment.', 'Loops back until the model gives a final answer.'];
+        const SPEC = [[130, ['A line you type.', 'What a command', 'returns comes', 'back in too.']],
+                      [305, ['Which system', 'it is on.', 'A memory file,', 'MEMORY.md.', 'The conversation.']],
+                      [495, ['Any host, any model.', 'One request,', 'one response.']],
+                      [870, ['Replies are printed.', 'One tool: the shell,', 'the system default.']],
+                      [690, ['Input > context >', 'decision > output.', 'Repeat until a', 'final answer.']]];
         diagram(225, 104, hi);
         if (pass === 1) text(500, 452, DOES[hi], 28, P5[hi][1], 'middle');
         if (pass === 2) BUILD.slice(0, n + 1).forEach(i => SPEC[i][1].forEach((t0, k) => text(SPEC[i][0], 404 + k * 17.5, t0, 15.5, i === hi ? P5[i][1] : '#475569', 'middle')));
