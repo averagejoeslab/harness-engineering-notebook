@@ -24,7 +24,7 @@ Real harnesses add sandboxing, tool permissions, and hooks that act as guardrail
 
 | File | What it is |
 |---|---|
-| `harness-engineering.ipynb` | The notebook. It opens with a short flipbook on what an agent is, sets up the model, then five code cells write `harness.py`. |
+| `harness-engineering.ipynb` | The notebook. It opens with a short flipbook on what an agent is, then five code cells write `harness.py`. |
 | `assets/harness-flipbook.html` | The flipbook, and the diagram shown before each primitive. |
 | `harness.py` | The harness the notebook writes: about 95 lines of code, standard library only. |
 
@@ -33,21 +33,14 @@ Real harnesses add sandboxing, tool permissions, and hooks that act as guardrail
 - Python 3 with JupyterLab.
 - About 6.6 GB of disk for the model and about 7 GB of free memory to run it.
 
-The model runs on your own computer through [Ollama](https://ollama.com), so no account or key is needed. The notebook's Setup section has every Ollama command: install it, start it, download the model, and look at what you got. If you'd rather use a terminal, these are the same commands:
+The model runs on your own computer through [Ollama](https://ollama.com), so no account or key is needed.
 
-```bash
-curl -fsSL https://ollama.com/install.sh | sh
-```
-
-```bash
-ollama serve
-```
+1. Install Ollama from [ollama.com/download](https://ollama.com/download). The [quickstart](https://docs.ollama.com/quickstart) walks through it.
+2. Pull the model:
 
 ```bash
 ollama pull qwen3.5:9b
 ```
-
-The first line is for Linux. On macOS use `brew install ollama`, and on Windows use `winget install Ollama.Ollama`.
 
 The model is Qwen 3.5 at 9 billion parameters, the largest Qwen that handles tool calls and still runs on an ordinary computer. The copy Ollama gives you is already quantized to 4 bits, the smallest it comes in. On a slower or smaller computer, use `qwen3.5:4b`: it's half the size and roughly twice as fast, though less careful.
 
