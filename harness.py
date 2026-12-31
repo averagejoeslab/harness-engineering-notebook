@@ -60,13 +60,15 @@ def run():
 # 5. CONTEXT ASSEMBLY: set what came in beside the goal. Where the agent is, what it remembers, the conversation.
 import pathlib, platform
 
-MEMORY = pathlib.Path("MEMORY.md")
+HOME = pathlib.Path.home() / ".harness"      # the agent's own folder, the same wherever it is run from
+MEMORY = HOME / "MEMORY.md"
 
 def assemble(messages):
     """Everything the model is handed to decide on."""
+    HOME.mkdir(exist_ok=True)
     memory = MEMORY.read_text() if MEMORY.exists() else "(nothing yet)"
     system = (f"You are an agent. You act through the shell tool, which runs commands in the default shell on {platform.system()}. "
-              f"Your memory is the file {MEMORY.resolve()}. Write to it with the shell to remember things across runs. "
+              f"Your memory is the file {MEMORY}. Write to it with the shell to remember things across runs. "
               f"It holds:\n{memory}")
     return {"system": system, "messages": messages, "tools": [SHELL]}
 

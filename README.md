@@ -10,7 +10,7 @@ This notebook builds the smallest agent that has all five. It starts with a sing
 2. **Input handling**: a line the user types.
 3. **Output handling**: print the model's words and run its commands in the system's default shell.
 4. **Control flow**: loop until the model gives a final answer.
-5. **Context assembly**: tell the model which system it is on and give it a memory file it writes to with the shell.
+5. **Context assembly**: tell the model which system it is on and give it a memory file, `~/.harness/MEMORY.md`, that it writes to with the shell.
 
 The essay behind this is [Functional Primitives of Agency](https://chasedovey.github.io/writing/functional-primitives-of-agency/).
 
@@ -67,7 +67,7 @@ Type to talk. Type `exit` to quit. Each line is marked:
 | `<` | the model's reply |
 | `$` | a command the model ran, followed by what it printed |
 
-The agent's memory is `MEMORY.md` in the folder you run it from. It is read on every turn, and the agent writes to it with the shell.
+The agent's memory is `~/.harness/MEMORY.md`. It is read on every turn, and the agent writes to it with the shell. Because it lives in the agent's own folder, the memory is the same wherever you run the agent from.
 
 ## Compare agents
 
