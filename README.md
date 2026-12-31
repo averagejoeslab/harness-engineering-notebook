@@ -22,8 +22,8 @@ This agent runs shell commands on your computer. Whatever the model asks for is 
 
 | File | What it is |
 |---|---|
-| `harness-engineering.ipynb` | The notebook. It opens with a short flipbook on what an agent is, then five code cells write `harness.py`. |
-| `assets/harness-flipbook.html` | The flipbook, and the diagram shown before each primitive. |
+| `harness-engineering.ipynb` | The notebook. It opens with a short slide deck on what an agent is and how one is designed, then five code cells write `harness.py`. |
+| `assets/harness-flipbook.html` | The slide deck, and the diagram shown before each primitive. It also opens on its own in a browser. |
 | `harness.py` | The harness the notebook writes: about 75 lines of code, standard library only. |
 
 ## What you need
