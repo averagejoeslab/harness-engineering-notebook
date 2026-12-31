@@ -10,7 +10,7 @@ This notebook builds the smallest agent that has all five. It starts with a sing
 2. **Input handling**: a line the user types.
 3. **Output handling**: print the model's words and run its commands in the system's default shell.
 4. **Control flow**: loop until the model gives a final answer.
-5. **Context assembly**: tell the model which system it is on and give it a memory file, `~/.harness/MEMORY.md`, that it writes to with the shell.
+5. **Context assembly**: tell the model which system it is on, give it a memory file that it manages itself with the shell, and summarize the conversation when the model's context fills up.
 
 The essay behind this is [Functional Primitives of Agency](https://chasedovey.github.io/writing/functional-primitives-of-agency/).
 
@@ -26,7 +26,7 @@ Real harnesses add sandboxing, tool permissions, and hooks that act as guardrail
 |---|---|
 | `harness-engineering.ipynb` | The notebook. It opens with a short flipbook on what an agent is, then five code cells write `harness.py`. |
 | `assets/harness-flipbook.html` | The flipbook, and the diagram shown before each primitive. |
-| `harness.py` | The harness the notebook writes: about 60 lines of code, standard library only. |
+| `harness.py` | The harness the notebook writes: about 90 lines of code, standard library only. |
 
 ## What you need
 
@@ -75,9 +75,29 @@ Type to talk. Type `exit` to quit. The model runs on your computer, so each turn
 | `>` | your input |
 | `~` | the model thinking |
 | `<` | the model's reply |
+| `!` | a note from the harness, such as when it summarizes the conversation |
 | `$` | a command the model ran, followed by what it printed |
 
-The agent's memory is `~/.harness/MEMORY.md`. It is read on every turn, and the agent writes to it with the shell. Because it lives in the agent's own folder, the memory is the same wherever you run the agent from.
+## Memory
+
+The agent has two kinds of memory.
+
+- **Working memory** is the conversation. It lasts for one run.
+- **Long-term memory** is the file `~/.harness/MEMORY.md`. It outlasts the run and is the same wherever you run the agent from.
+
+The harness never reads or writes the long-term memory. It tells the agent how the file works, and the agent manages it with the shell: it appends one dated line to remember something, and it reads or searches the file to recall.
+
+## When the context fills up
+
+A model can only take in so much at once. When the conversation outgrows that, the harness asks the model to summarize the conversation and replaces the conversation with the summary. It does this when the model's server signals that the context is full, either by refusing the request or by cutting the reply short.
+
+Ollama's default context is small, about 4,000 tokens, so this happens quickly. To give the agent more room, raise the context length in Ollama's settings, or start it with a larger one:
+
+```bash
+OLLAMA_CONTEXT_LENGTH=16384 ollama serve
+```
+
+One thing to know: when a conversation is too long, Ollama may quietly leave out the oldest messages before the harness gets a signal. The summary can only cover what the model still saw.
 
 ## Compare agents
 

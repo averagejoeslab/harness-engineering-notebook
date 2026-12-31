@@ -1,18 +1,29 @@
 """The smallest agent harness: five functional primitives around one model call."""
 # 1. DECISION MAKING: decide how to act. One request to the model, one response back.
-import json, os, urllib.request
+import json, os, urllib.error, urllib.request
 
 HOST = os.environ.get("HARNESS_HOST", "http://localhost:11434")   # Ollama, running on this computer
 MODEL = os.environ.get("HARNESS_MODEL", "qwen3.5:9b")
 KEY = os.environ.get("HARNESS_KEY", "ollama")                     # Ollama needs no key; other servers do
 
+class ContextFull(Exception):
+    """The server refused the request: it is longer than the model's context."""
+
 def decide(context):
-    """Send the context to the model and return what it decided: text, tool calls, or both."""
+    """Send the context to the model and return what it decided: thinking, text, tool calls."""
     body = {"model": MODEL, "max_tokens": 4096, **context}
     headers = {"content-type": "application/json", "x-api-key": KEY, "anthropic-version": "2023-06-01"}
     request = urllib.request.Request(HOST.rstrip("/") + "/v1/messages", json.dumps(body).encode(), headers)
-    with urllib.request.urlopen(request) as response:
-        return json.load(response)["content"]
+    try:
+        with urllib.request.urlopen(request) as response:
+            reply = json.load(response)
+    except urllib.error.HTTPError as error:                       # some servers refuse a request that is too long
+        text = error.read().decode()
+        raise (ContextFull if "context length" in text or "too long" in text else RuntimeError)(text)
+    cut_short = reply.get("stop_reason") == "max_tokens" and reply["usage"]["output_tokens"] < body["max_tokens"]
+    if cut_short or reply.get("stop_reason") == "model_context_window_exceeded":   # others cut the reply off instead
+        raise ContextFull("the reply was cut off because the context filled up")
+    return reply["content"]
 
 # 2. INPUT HANDLING: take inputs in. Here, a line the user types.
 def take_input():
@@ -52,27 +63,54 @@ def run():
     while (text := take_input()) not in (None, "exit"):
         messages.append({"role": "user", "content": text})
         while True:
-            content = decide(assemble(messages))
+            try:
+                content = decide(assemble(messages))
+            except ContextFull:                # the conversation outgrew the model: summarize it and carry on
+                messages = compact(messages)
+                continue
             messages.append({"role": "assistant", "content": content})
             results = handle_output(content)
-            if not results:                # no command asked for: this is the final answer
+            if not results:                    # no command asked for: this is the final answer
                 break
             messages.append({"role": "user", "content": results})   # what its action returned comes back in as input
 
-# 5. CONTEXT ASSEMBLY: set what came in beside the goal. Where the agent is, what it remembers, the conversation.
-import pathlib, platform
+# 5. CONTEXT ASSEMBLY: set what came in beside the goal. Where the agent is, how its memory works, the conversation.
+import datetime, pathlib, platform
 
 HOME = pathlib.Path.home() / ".harness"      # the agent's own folder, the same wherever it is run from
 MEMORY = HOME / "MEMORY.md"
+SUMMARIZE = ("Your working memory is full. Summarize this conversation so you can carry on from the summary alone: "
+             "what the user asked for, what you did, what you learned, and what is left to do.")
 
 def assemble(messages):
     """Everything the model is handed to decide on."""
     HOME.mkdir(exist_ok=True)
-    memory = MEMORY.read_text() if MEMORY.exists() else "(nothing yet)"
-    system = (f"You are an agent. You act through the shell tool, which runs commands in the default shell on {platform.system()}. "
-              f"Your memory is the file {MEMORY}. Append to it with the shell to remember things across runs. "
-              f"Right now it holds:\n{memory}")
+    MEMORY.touch()
+    today = datetime.date.today()
+    system = f"""You are an agent. You act through the shell tool, which runs commands in the default shell on {platform.system()}. Today is {today}.
+
+Your working memory is this conversation. When it fills up, it is replaced by your own summary of it.
+
+Your long-term memory is the file {MEMORY}. It outlasts this conversation. You manage it yourself, with the shell.
+- To remember something, append one line to the file: "- {today} what you learned", worded the way you would search for it later. Only append. Never overwrite the file.
+- To recall something, read or search the file. Do this before you say you don't know something about the user or earlier work."""
     return {"system": system, "messages": messages, "tools": [SHELL]}
+
+def compact(messages):
+    """The context is full: replace the conversation with the model's own summary of it."""
+    turns = [i for i, m in enumerate(messages) if m["role"] == "user" and isinstance(m["content"], str)]   # safe places to cut
+    for start in turns:                        # leave out the oldest turns until what is left fits
+        request = assemble(messages[start:] + [{"role": "user", "content": SUMMARIZE}])
+        del request["tools"]                   # a summary is words only
+        try:
+            content = decide(request)
+        except ContextFull:
+            continue
+        summary = "".join(block["text"] for block in content if block["type"] == "text").strip()
+        if summary:
+            print("! working memory was full, so it was replaced by this summary:\n" + summary)
+            return [{"role": "user", "content": "[Your working memory filled up. This is your own summary of it. Carry on from here.]\n" + summary}]
+    raise ContextFull("one turn alone is larger than the model's context")
 
 if __name__ == "__main__":
     run()
