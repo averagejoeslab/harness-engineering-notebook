@@ -2,9 +2,9 @@
 # 1. DECISION MAKING: decide how to act. One request to the model, one response back.
 import json, os, urllib.request
 
-HOST = os.environ.get("HARNESS_HOST", "https://api.deepseek.com/anthropic")
-MODEL = os.environ.get("HARNESS_MODEL", "deepseek-flash")
-KEY = os.environ.get("HARNESS_KEY", "")
+HOST = os.environ.get("HARNESS_HOST", "http://localhost:11434")   # Ollama, running on this computer
+MODEL = os.environ.get("HARNESS_MODEL", "qwen3.5:9b")
+KEY = os.environ.get("HARNESS_KEY", "ollama")                     # Ollama needs no key; other servers do
 
 def decide(context):
     """Send the context to the model and return what it decided: text, tool calls, or both."""
@@ -32,13 +32,15 @@ def handle_output(content):
     """Act on what the model decided. Returns the results of any commands it ran."""
     results = []
     for block in content:
+        if block["type"] == "thinking":
+            print("~", block["thinking"])
         if block["type"] == "text":
             print("<", block["text"])
         if block["type"] == "tool_use":
             command = block["input"]["command"]
             print("$", command)
             done = subprocess.run(command, shell=True, capture_output=True, text=True)   # the system's default shell
-            output = done.stdout + done.stderr
+            output = (done.stdout + done.stderr)[:4000]     # capped, so one command can't flood the model's context
             print(output, end="")
             results.append({"type": "tool_result", "tool_use_id": block["id"], "content": output})
     return results
@@ -68,8 +70,8 @@ def assemble(messages):
     HOME.mkdir(exist_ok=True)
     memory = MEMORY.read_text() if MEMORY.exists() else "(nothing yet)"
     system = (f"You are an agent. You act through the shell tool, which runs commands in the default shell on {platform.system()}. "
-              f"Your memory is the file {MEMORY}. Write to it with the shell to remember things across runs. "
-              f"It holds:\n{memory}")
+              f"Your memory is the file {MEMORY}. Append to it with the shell to remember things across runs. "
+              f"Right now it holds:\n{memory}")
     return {"system": system, "messages": messages, "tools": [SHELL]}
 
 if __name__ == "__main__":

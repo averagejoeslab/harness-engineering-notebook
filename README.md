@@ -6,7 +6,7 @@ An agent is a system that exists and interacts within an environment, sensing an
 
 This notebook builds the smallest agent that has all five. It starts with a single call to a model and adds one primitive at a time:
 
-1. **Decision making**: one request to the model, one response back.
+1. **Decision making**: one request to a model running on your own computer, one response back.
 2. **Input handling**: a line the user types.
 3. **Output handling**: print the model's words and run its commands in the system's default shell.
 4. **Control flow**: loop until the model gives a final answer.
@@ -31,19 +31,28 @@ Real harnesses add sandboxing, tool permissions, and hooks that act as guardrail
 ## What you need
 
 - Python 3 with JupyterLab.
-- A server that speaks the Anthropic Messages API, and a key for it. The notebook uses `deepseek-flash` through DeepSeek's endpoint.
+- [Ollama](https://ollama.com), which runs the model on your own computer. No account or key is needed.
+- About 6.6 GB of disk for the model and about 8 GB of free memory to run it.
+
+Install Ollama from [ollama.com/download](https://ollama.com/download) on macOS or Windows. On Linux:
 
 ```bash
-export HARNESS_MODEL=deepseek-flash
+curl -fsSL https://ollama.com/install.sh | sh
 ```
 
-```bash
-export HARNESS_HOST=https://api.deepseek.com/anthropic
-```
+Then pull the model:
 
 ```bash
-export HARNESS_KEY=your-key
+ollama pull qwen3.5:9b
 ```
+
+The model is Qwen 3.5 at 9 billion parameters, the largest Qwen that handles tool calls and still runs on an ordinary computer. On a smaller computer, pull `qwen3.5:4b` instead and set the model name:
+
+```bash
+export HARNESS_MODEL=qwen3.5:4b
+```
+
+The harness talks to Ollama in the Anthropic message format, so it also works with any other server that speaks it. Set `HARNESS_HOST`, `HARNESS_MODEL`, and `HARNESS_KEY` to point it elsewhere.
 
 ## Run the notebook
 
@@ -59,11 +68,12 @@ Run the cells from the top.
 python harness.py
 ```
 
-Type to talk. Type `exit` to quit. Each line is marked:
+Type to talk. Type `exit` to quit. The model runs on your computer, so each turn can take a while, from a few seconds with a good graphics card to a minute without one. Each line is marked:
 
 | Mark | Meaning |
 |---|---|
 | `>` | your input |
+| `~` | the model thinking |
 | `<` | the model's reply |
 | `$` | a command the model ran, followed by what it printed |
 
