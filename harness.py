@@ -33,14 +33,12 @@ def take_input():
 # 3. CONTEXT ASSEMBLY: set what came in before the model. Each thing that happened goes in the role the model expects.
 import datetime, platform
 
-SHELL = {"type": "function", "function": {      # the one tool the model is told it has
-    "name": "shell", "description": "Run a command in the system shell and return what it prints.",
-    "parameters": {"type": "object", "required": ["command"], "properties": {"command": {"type": "string"}}}}}
+TOOLS = []                                      # what the agent can do. Nothing yet
 
 def assemble(events):
     """Everything the model is handed to decide on."""
-    system = (f"You are an agent. Talk to the user by replying in plain words. To act or to look something up, use the "
-              f"shell tool, which runs commands in the default shell on {platform.system()}. Today is {datetime.date.today()}.")
+    system = (f"You are an agent running on a computer with the {platform.system()} operating system. Today is {datetime.date.today()}. "
+              f"Talk to the user in plain words. To act on the computer or to look something up, use a tool.")
     messages = [{"role": "system", "content": system}]                 # system: who the agent is and where it is
     for kind, value in events:
         if kind == "input":                                            # user: what the person typed
@@ -49,10 +47,14 @@ def assemble(events):
             messages.append({"role": "assistant", "content": value["content"], "tool_calls": value.get("tool_calls", [])})
         if kind == "result":                                           # tool: what a command it asked for returned
             messages.append({"role": "tool", "tool_name": "shell", "content": value})
-    return {"messages": messages, "tools": [SHELL]}
+    return {"messages": messages, "tools": TOOLS}
 
 # 4. OUTPUT HANDLING: carry the action out. Print the model's thinking and words as they arrive, then run its commands.
 import subprocess
+
+TOOLS.append({"type": "function", "function": {   # the agent's one way to act on its environment: the shell
+    "name": "shell", "description": "Run a command in this computer's default shell and return what it prints.",
+    "parameters": {"type": "object", "required": ["command"], "properties": {"command": {"type": "string"}}}}})
 
 def handle_output(reply):
     """Act on the model's reply as it arrives. Returns the whole reply, and what each command it ran printed."""
