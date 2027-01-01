@@ -6,10 +6,10 @@ An agent is a system that exists and interacts within an environment, sensing an
 
 Every harness has to do four jobs around the model's one. Together they are the five functional primitives of agency. This notebook builds a bare-bones harness around a model that runs on your own computer, starting from a single call to the model and adding one primitive at a time:
 
-1. **Decision making**: one request to the model, one response back.
+1. **Decision making**: one request to the model, and its reply streams back piece by piece.
 2. **Input handling**: a line the user types.
 3. **Context assembly**: set everything that has happened before the model, each piece in the role the model expects: system, user, assistant, or tool.
-4. **Output handling**: print the model's thinking and words, and run its commands in the system's default shell.
+4. **Output handling**: print the model's thinking and words as they arrive, and run its commands in the system's default shell.
 5. **Control flow**: loop until the model gives a final answer.
 
 The essay behind this is [Functional Primitives of Agency](https://chasedovey.github.io/writing/functional-primitives-of-agency/).
@@ -22,9 +22,9 @@ This agent runs shell commands on your computer. Whatever the model asks for is 
 
 | File | What it is |
 |---|---|
-| `harness-engineering.ipynb` | The notebook. It opens with a short slide deck on what an agent is and how one is designed, then five code cells write `harness.py`. |
+| `harness-engineering.ipynb` | The notebook. It opens with a short slide deck on what an agent is and how one is designed, then five code cells write `harness.py`. It's saved with the output of a full run, so you can read what each step does before you run it. |
 | `assets/harness-flipbook.html` | The slide deck, and the diagram shown before each primitive. It also opens on its own in a browser. |
-| `harness.py` | The harness the notebook writes: about 75 lines of code, standard library only. |
+| `harness.py` | The harness the notebook writes: about 85 lines of code, standard library only. |
 
 ## What you need
 
@@ -37,10 +37,10 @@ The model runs on your own computer through [Ollama](https://ollama.com), so no 
 2. Pull the model:
 
 ```bash
-ollama pull qwen3.5:4b
+ollama pull qwen3.5:4b-q4_K_M
 ```
 
-The model is Qwen 3.5 at 4 billion parameters. It can call tools, and it's small enough to run on an ordinary computer.
+The model is Qwen 3.5. It can call tools, and it's small enough to run on an ordinary computer. In its name, `4b` is 4 billion parameters, and `q4_K_M` means each of those numbers is squeezed down to about 4 bits so the model fits in less memory.
 
 ## Run the notebook
 
@@ -56,7 +56,7 @@ Run the cells from the top.
 python harness.py
 ```
 
-Type to talk. Type `exit` to quit. Each line is marked:
+Type to talk. Type `exit` to quit. The reply streams in as the model produces it. Each part is marked:
 
 | Mark | Meaning |
 |---|---|
